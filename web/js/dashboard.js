@@ -14,6 +14,7 @@ let currentStationId = "site_162";
 let currentModelKey = "lstm"; // "lstm" | "rf" | "xgb" | "baseline"
 let activeForecast = null;
 let currentPm25Displayed = 0;
+let currentLoadingStationId = null;
 
 // Leaflet map instances & drill-down state layers
 let leafletMap = null;
@@ -431,31 +432,183 @@ function renderModalStationList(searchQuery = "") {
   });
 }
 
+/**
+ * Renders shimmering glass skeleton states across all dashboard cards
+ * while station forecast data is being fetched or computed by PyTorch LSTM
+ */
+function renderSkeletonDashboard() {
+  // 1. Hero Card Skeletons
+  const heroIcon = document.getElementById("heroConditionIcon");
+  if (heroIcon) {
+    heroIcon.innerHTML = `<div class="skeleton-shimmer skeleton-circle" style="width: 44px; height: 44px; margin: 0 auto;"></div>`;
+  }
+
+  const heroNumber = document.getElementById("heroPm25Number");
+  if (heroNumber) {
+    heroNumber.innerHTML = `<span class="skeleton-shimmer" style="display: inline-block; width: 120px; height: 68px; border-radius: 14px; vertical-align: middle;">&nbsp;</span>`;
+  }
+
+  const heroCond = document.getElementById("heroConditionWord");
+  if (heroCond) {
+    heroCond.innerHTML = `<span class="skeleton-shimmer" style="display: inline-block; width: 90px; height: 22px; border-radius: 6px;">&nbsp;</span>`;
+    heroCond.style.color = "transparent";
+  }
+
+  const heroHl = document.getElementById("heroHlValues");
+  if (heroHl) {
+    heroHl.innerHTML = `<span class="skeleton-shimmer" style="display: inline-block; width: 140px; height: 16px; border-radius: 4px;">&nbsp;</span>`;
+  }
+
+  const heroAdv = document.getElementById("heroAdvisoryLine");
+  if (heroAdv) {
+    heroAdv.innerHTML = `<div class="skeleton-shimmer" style="width: 82%; height: 18px; margin: 4px auto 0 auto; border-radius: 6px;">&nbsp;</div>`;
+  }
+
+  // 2. 24-Hour Forecast Strip Skeletons
+  const stripContainer = document.getElementById("hourlyStripScroll");
+  if (stripContainer) {
+    let stripHtml = "";
+    for (let i = 0; i < 14; i++) {
+      const barHeight = 28 + ((i * 17) % 52);
+      stripHtml += `
+        <div class="hour-cell" style="pointer-events: none; opacity: 0.85;">
+          <div class="skeleton-shimmer" style="width: 32px; height: 12px; margin-bottom: 8px; border-radius: 4px;"></div>
+          <div class="skeleton-shimmer skeleton-circle" style="width: 22px; height: 22px; margin-bottom: 10px;"></div>
+          <div class="hour-bar-wrap" style="background: rgba(255, 255, 255, 0.04);">
+            <div class="skeleton-shimmer" style="width: 100%; height: ${barHeight}%; border-radius: 4px;"></div>
+          </div>
+          <div class="skeleton-shimmer" style="width: 28px; height: 14px; margin-top: 8px; border-radius: 4px;"></div>
+        </div>
+      `;
+    }
+    stripContainer.innerHTML = stripHtml;
+  }
+
+  // 3. CPCB Scale Bar Skeletons
+  const scaleLabel = document.getElementById("scaleCurrentLabel");
+  if (scaleLabel) {
+    scaleLabel.innerHTML = `<span class="skeleton-shimmer" style="display: inline-block; width: 130px; height: 16px; border-radius: 4px;">&nbsp;</span>`;
+  }
+  const scaleMarker = document.getElementById("scaleMarker");
+  if (scaleMarker) {
+    scaleMarker.style.opacity = "0.3";
+  }
+
+  // 4. Detail Tiles Skeletons
+  const setSkeleton = (id, width, height = "22px") => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.innerHTML = `<span class="skeleton-shimmer" style="display: inline-block; width: ${width}; height: ${height}; border-radius: 6px;">&nbsp;</span>`;
+    }
+  };
+
+  setSkeleton("tileBestWindow", "110px", "22px");
+  setSkeleton("tileBestSub", "130px", "13px");
+  setSkeleton("tilePeakRisk", "125px", "22px");
+  setSkeleton("tileWindSpeed", "75px", "22px");
+  setSkeleton("tileWindDir", "95px", "13px");
+  setSkeleton("tileTemperature", "70px", "22px");
+  setSkeleton("tileRainfall", "115px", "13px");
+  setSkeleton("tileHumidity", "60px", "22px");
+  setSkeleton("tileDewPoint", "100px", "13px");
+  setSkeleton("tilePressure", "80px", "22px");
+  setSkeleton("tileSolar", "120px", "13px");
+
+  // 5. High-Impact Chemical Precursor Skeletons
+  const pollContainer = document.getElementById("pollutantsList");
+  if (pollContainer) {
+    let pollHtml = "";
+    for (let i = 0; i < 7; i++) {
+      const barWidth = 30 + ((i * 13) % 55);
+      pollHtml += `
+        <div class="pollutant-row" style="opacity: 0.85;">
+          <div style="flex: 0 0 160px; min-width: 0;">
+            <div class="skeleton-shimmer" style="width: 75px; height: 14px; margin-bottom: 4px; border-radius: 4px;"></div>
+            <div class="skeleton-shimmer" style="width: 130px; height: 10px; border-radius: 3px;"></div>
+          </div>
+          <div class="pollutant-bar-track" style="margin: 0 12px; background: rgba(255, 255, 255, 0.04);">
+            <div class="skeleton-shimmer" style="width: ${barWidth}%; height: 100%; border-radius: 999px;"></div>
+          </div>
+          <div class="skeleton-shimmer" style="width: 50px; height: 14px; border-radius: 4px; margin-left: auto;"></div>
+        </div>
+      `;
+    }
+    pollContainer.innerHTML = pollHtml;
+  }
+
+  // 6. Forecast SVG Line Chart Skeletons
+  const svg = document.getElementById("forecastSvgChart");
+  if (svg) {
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="skelGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="rgba(255,255,255,0.06)">
+            <animate attributeName="stop-color" values="rgba(255,255,255,0.06);rgba(255,255,255,0.22);rgba(255,255,255,0.06)" dur="1.5s" repeatCount="indefinite" />
+          </stop>
+          <stop offset="50%" stop-color="rgba(255,255,255,0.22)">
+            <animate attributeName="stop-color" values="rgba(255,255,255,0.22);rgba(255,255,255,0.06);rgba(255,255,255,0.22)" dur="1.5s" repeatCount="indefinite" />
+          </stop>
+          <stop offset="100%" stop-color="rgba(255,255,255,0.06)">
+            <animate attributeName="stop-color" values="rgba(255,255,255,0.06);rgba(255,255,255,0.22);rgba(255,255,255,0.06)" dur="1.5s" repeatCount="indefinite" />
+          </stop>
+        </linearGradient>
+      </defs>
+      <line x1="32" y1="25" x2="440" y2="25" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />
+      <line x1="32" y1="75" x2="440" y2="75" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />
+      <line x1="32" y1="125" x2="440" y2="125" stroke="rgba(255,255,255,0.06)" stroke-dasharray="3 3" />
+      <path d="M 32 105 Q 110 65, 190 95 T 350 80 T 440 90 L 440 148 L 32 148 Z" fill="url(#skelGrad)" opacity="0.4" />
+      <path d="M 32 105 Q 110 65, 190 95 T 350 80 T 440 90" fill="none" stroke="url(#skelGrad)" stroke-width="2.5" stroke-dasharray="4 4" />
+    `;
+  }
+}
+
 async function selectStation(stationId) {
   currentStationId = stationId;
+  currentLoadingStationId = stationId;
 
-  // Show live loading indication in the pill
+  // 1. Immediately update top-left station name & state badge to selected station
+  const stMeta = all647Stations.find(s => s.id === stationId) || 
+                 allStations.find(s => s.id === stationId) || {};
+  const stationName = stMeta.name || stationId;
+  const stationState = stMeta.state || "India";
+
+  const stationNameEl = document.getElementById("selectedStationName");
+  if (stationNameEl) stationNameEl.textContent = stationName;
+
+  const stateBadgeEl = document.getElementById("selectedStationStateBadge");
+  if (stateBadgeEl) stateBadgeEl.textContent = stationState;
+
+  // 2. Show live loading state on the model status pill
   const pillText = document.getElementById("modeNoticeText");
   const pillEl = document.getElementById("modeNoticePill");
   if (pillText && pillEl) {
-    pillEl.className = "notice-pill";
+    pillEl.className = "notice-pill loading";
     pillText.textContent = "Loading Station Model...";
   }
 
-  // 1. Fetch live ML station forecast from backend API
+  // 3. Immediately show shimmering glass skeleton loaders on all cards
+  renderSkeletonDashboard();
+
+  // 4. Update modal station list active selection if modal is open
+  renderModalStationList();
+
+  // 5. Fetch live ML station forecast from backend API
   try {
     const apiUrl = `/api/forecast?station_id=${encodeURIComponent(stationId)}&model=${currentModelKey}`;
     const res = await fetch(apiUrl);
+    
+    // Discard stale response if user switched stations in the meantime
+    if (currentLoadingStationId !== stationId) return;
+
     if (res.ok) {
       const payload = await res.json();
       if (payload.success && payload.data) {
         allForecasts[stationId] = payload.data;
       } else if (payload.status === "unavailable" || payload.success === false) {
-        const meta = all647Stations.find(s => s.id === stationId) || 
-                     allStations.find(s => s.id === stationId) || {};
         allForecasts[stationId] = {
           station_id: stationId,
-          station: payload.station || meta.name || stationId,
+          station: payload.station || stationName,
+          state: stationState,
           status: "unavailable",
           mode: "offline",
           message: payload.message || "Forecast unavailable: Insufficient historical PM2.5 sensor observations."
@@ -466,20 +619,22 @@ async function selectStation(stationId) {
     console.warn("Live forecast API unavailable, checking preloaded cache:", err);
   }
 
-  // 2. If station has no data in allForecasts, do NOT fabricate synthetic sine waves
+  // Discard if user switched stations while error was being handled
+  if (currentLoadingStationId !== stationId) return;
+
+  // 6. If station has no data in allForecasts, do NOT fabricate synthetic sine waves
   if (!allForecasts[stationId]) {
-    const stMeta = all647Stations.find(s => s.id === stationId) || 
-                   allStations.find(s => s.id === stationId) || { name: stationId };
     allForecasts[stationId] = {
       station_id: stationId,
-      station: stMeta.name || stationId,
+      station: stationName,
+      state: stationState,
       status: "unavailable",
       mode: "offline",
-      message: `Station ${stMeta.name || stationId} is currently offline or lacks continuous 48-hour PM2.5 observations required for reliable forecasting.`
+      message: `Station ${stationName} is currently offline or lacks continuous 48-hour PM2.5 observations required for reliable forecasting.`
     };
   }
 
-  renderModalStationList();
+  // 7. Render complete dashboard with actual forecast data
   renderDashboard();
 
   // If in map mode, switch back to forecast
@@ -570,13 +725,51 @@ function renderDashboard() {
       `;
     }
 
-    // Chart container
-    const chartContainer = document.getElementById("svgChartContainer");
-    if (chartContainer) {
-      chartContainer.innerHTML = `
-        <div style="padding: 40px; text-align: center; color: var(--text-soft); font-size: 13px;">
-          Model performance chart unavailable while station sensor feed is offline.
+    // Scale Bar offline state
+    const scaleLabel = document.getElementById("scaleCurrentLabel");
+    if (scaleLabel) {
+      scaleLabel.textContent = "Offline (No Data)";
+      scaleLabel.style.color = "#94a3b8";
+    }
+    const scaleMarker = document.getElementById("scaleMarker");
+    if (scaleMarker) {
+      scaleMarker.style.opacity = "0";
+    }
+
+    // Detail tiles offline state
+    const offlineTile = (id, valText) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = valText;
+    };
+    offlineTile("tileBestWindow", "--");
+    offlineTile("tileBestSub", "Station offline");
+    offlineTile("tilePeakRisk", "--");
+    offlineTile("tileWindSpeed", "--");
+    offlineTile("tileWindDir", "Sensor offline");
+    offlineTile("tileTemperature", "--");
+    offlineTile("tileRainfall", "Sensor offline");
+    offlineTile("tileHumidity", "--");
+    offlineTile("tileDewPoint", "Sensor offline");
+    offlineTile("tilePressure", "--");
+    offlineTile("tileSolar", "Sensor offline");
+
+    // Pollutants offline state
+    const pollContainer = document.getElementById("pollutantsList");
+    if (pollContainer) {
+      pollContainer.innerHTML = `
+        <div style="padding: 24px; text-align: center; color: var(--text-soft); font-size: 12px;">
+          Chemical precursor telemetry offline for this station.
         </div>
+      `;
+    }
+
+    // Chart SVG offline state
+    const svg = document.getElementById("forecastSvgChart");
+    if (svg) {
+      svg.innerHTML = `
+        <text x="50%" y="50%" text-anchor="middle" fill="rgba(255,255,255,0.6)" font-size="13">
+          Model performance chart unavailable while station sensor feed is offline.
+        </text>
       `;
     }
     return;
@@ -735,6 +928,7 @@ function renderScaleBar(currentVal, currentCat) {
   const maxScale = 250;
   const pct = Math.min(Math.max((currentVal / maxScale) * 100, 2), 98);
   marker.style.left = `${pct}%`;
+  marker.style.opacity = "1";
 
   if (label) {
     label.textContent = `${currentCat.name} (${Math.round(currentVal)} µg/m³)`;
@@ -749,6 +943,8 @@ function renderDetailTiles(forecast, advisoryInfo) {
   const cond = forecast.conditions || {};
   
   document.getElementById("tileBestWindow").textContent = advisoryInfo.bestWindow;
+  const bestSub = document.getElementById("tileBestSub");
+  if (bestSub) bestSub.textContent = "Lowest diurnal exposure";
   document.getElementById("tilePeakRisk").textContent = advisoryInfo.peakRisk;
   
   document.getElementById("tileWindSpeed").innerHTML = `${cond.wind_speed || 2.4} <span style="font-size: 14px; font-weight: 400;">m/s</span>`;
