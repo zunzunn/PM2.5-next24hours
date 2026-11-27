@@ -18,8 +18,18 @@ from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
 WEB_DIR = BASE_DIR / "web"
 DATA_DIR = WEB_DIR / "data"
+
+# Import station forecasting service
+try:
+    from backend.ml.forecast_service import generate_station_forecast
+except Exception as e:
+    print(f"Warning: could not import forecast_service: {e}")
+    generate_station_forecast = None
 
 class AirQualityAppHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -67,20 +77,67 @@ class AirQualityAppHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/forecast":
-            forecasts_file = DATA_DIR / "forecasts.json"
             station_id = query.get("station_id", ["site_162"])[0]
             model = query.get("model", ["lstm"])[0]
 
+            # Dynamic genuine ML station forecast
+            if generate_station_forecast is not None:
+                try:
+                    result = generate_station_forecast(station_id, model_name=model)
+                    if result.get("success") is True:
+                        self._send_json({
+                            "station_id": station_id,
+                            "selected_model": model,
+                            "success": True,
+                            "status": "available",
+                            "data": result
+                        })
+                    else:
+                        self._send_json({
+                            "station_id": station_id,
+                            "selected_model": model,
+                            "success": False,
+                            "status": "unavailable",
+                            "reason": result.get("reason", "insufficient_data"),
+                            "message": result.get("message", "Forecast unavailable for this station."),
+                            "data": result
+                        }, status=200)
+                    return
+                except Exception as e:
+                    self._send_json({
+                        "station_id": station_id,
+                        "selected_model": model,
+                        "success": False,
+                        "status": "unavailable",
+                        "reason": "server_error",
+                        "message": f"Server ML inference error: {e}"
+                    }, status=500)
+                    return
+
+            # Fallback to local forecasts.json if ML service unavailable
+            forecasts_file = DATA_DIR / "forecasts.json"
             if forecasts_file.exists():
                 with open(forecasts_file, "r", encoding="utf-8") as f:
                     all_forecasts = json.load(f)
                 
-                target = all_forecasts.get(station_id, all_forecasts.get("site_162", {}))
-                self._send_json({
-                    "station_id": station_id,
-                    "selected_model": model,
-                    "data": target
-                })
+                target = all_forecasts.get(station_id)
+                if target:
+                    self._send_json({
+                        "station_id": station_id,
+                        "selected_model": model,
+                        "success": target.get("status") != "unavailable",
+                        "status": target.get("status", "available"),
+                        "data": target
+                    })
+                else:
+                    self._send_json({
+                        "station_id": station_id,
+                        "selected_model": model,
+                        "success": False,
+                        "status": "unavailable",
+                        "reason": "station_not_found",
+                        "message": f"No forecast data available for station {station_id}."
+                    })
             else:
                 self._send_error(404, "Forecasts file not found")
             return

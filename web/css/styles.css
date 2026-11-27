@@ -189,6 +189,11 @@ body {
   color: #064e3b;
 }
 
+.notice-pill.unavailable {
+  background: #ef4444;
+  color: #ffffff;
+}
+
 /* Typography Helpers */
 .label-caption {
   font-size: 12px;

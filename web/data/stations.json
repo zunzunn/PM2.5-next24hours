@@ -19,9 +19,9 @@
     "state": "Karnataka",
     "lat": 12.9352,
     "lon": 77.6814,
-    "has_trained_model": false,
-    "mode": "sample",
-    "desc": "Outer Ring Road IT corridor station observing vehicular and construction emissions."
+    "has_trained_model": true,
+    "mode": "model",
+    "desc": "Outer Ring Road IT corridor station with station-specific fine-tuned PyTorch LSTM model."
   },
   {
     "id": "site_165",
@@ -32,8 +32,8 @@
     "lat": 12.9757,
     "lon": 77.5661,
     "has_trained_model": false,
-    "mode": "sample",
-    "desc": "High-density central transit junction with peak morning & evening diesel combustion."
+    "mode": "offline",
+    "desc": "High-density central transit junction. Offline / PM2.5 sensor not installed (monitors PM10/gases only)."
   },
   {
     "id": "site_1554",
@@ -43,21 +43,33 @@
     "state": "Karnataka",
     "lat": 13.0292,
     "lon": 77.5859,
-    "has_trained_model": false,
-    "mode": "sample",
-    "desc": "North Bengaluru gateway junction bordering international airport arterial corridor."
+    "has_trained_model": true,
+    "mode": "model",
+    "desc": "North Bengaluru gateway junction station with station-specific fine-tuned PyTorch LSTM model."
   },
   {
-    "id": "site_286",
+    "id": "site_301",
     "name": "Anand Vihar, Delhi",
     "authority": "DPCC / CPCB",
     "city": "Delhi",
     "state": "Delhi",
     "lat": 28.6468,
     "lon": 77.3160,
-    "has_trained_model": false,
-    "mode": "sample",
-    "desc": "Trans-Yamuna interstate transit hub experiencing intense seasonal particulate spikes."
+    "has_trained_model": true,
+    "mode": "model",
+    "desc": "Trans-Yamuna interstate transit hub equipped with station-specific fine-tuned PyTorch LSTM model."
+  },
+  {
+    "id": "site_286",
+    "name": "Anand Vihar, Delhi (Alias)",
+    "authority": "DPCC / CPCB",
+    "city": "Delhi",
+    "state": "Delhi",
+    "lat": 28.6468,
+    "lon": 77.3160,
+    "has_trained_model": true,
+    "mode": "model",
+    "desc": "Canonical site_301 transit hub equipped with station-specific fine-tuned PyTorch LSTM model."
   },
   {
     "id": "beijing_aoti",
@@ -67,8 +79,8 @@
     "state": "China",
     "lat": 39.982,
     "lon": 116.397,
-    "has_trained_model": false,
-    "mode": "sample",
-    "desc": "Olympic Sports Center historical benchmark dataset (UCI Machine Learning Archive)."
+    "has_trained_model": true,
+    "mode": "model",
+    "desc": "Olympic Sports Center historical benchmark dataset with station-specific PyTorch LSTM model."
   }
 ]

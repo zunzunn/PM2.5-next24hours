@@ -72,6 +72,6 @@
     "target_h24"
   ],
   "best_model": "LSTM",
-  "rmse_gain_pct": 29.5,
-  "trained_at": "2026-11-27 00:04:57"
+  "rmse_gain_pct": 29.8,
+  "trained_at": "2026-11-27 14:27:10"
 }

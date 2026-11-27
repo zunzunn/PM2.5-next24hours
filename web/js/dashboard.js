@@ -380,9 +380,14 @@ function renderModalStationList(searchQuery = "") {
     item.setAttribute("role", "button");
     item.setAttribute("tabindex", "0");
 
-    const badgeHtml = st.has_trained_model 
-      ? `<span class="notice-pill model-active" style="font-size: 10px; padding: 2px 8px;">Trained ML</span>`
-      : `<span style="background: ${st.color || '#3FA796'}; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;">${st.category || 'Good'}</span>`;
+    let badgeHtml = "";
+    if (st.has_trained_model) {
+      badgeHtml = `<span class="notice-pill model-active" style="font-size: 10px; padding: 2px 8px;">Trained ML</span>`;
+    } else if (st.mode === "offline") {
+      badgeHtml = `<span style="background: #ef4444; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;">Offline / No PM2.5</span>`;
+    } else {
+      badgeHtml = `<span style="background: ${st.color || '#3FA796'}; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;">${st.category || 'Good'}</span>`;
+    }
 
     item.innerHTML = `
       <div style="flex: 1; min-width: 0;">
@@ -411,60 +416,51 @@ function renderModalStationList(searchQuery = "") {
   });
 }
 
-function selectStation(stationId) {
+async function selectStation(stationId) {
   currentStationId = stationId;
 
-  // If station is not in allForecasts, generate synthesized realistic forecast
-  if (!allForecasts[stationId]) {
-    const stMeta = all647Stations.find(s => s.id === stationId) || { name: stationId, city: "India", state: "India", pm25: 25 };
-    const baseVal = stMeta.pm25 || 25;
-    
-    const syntheticHourly = [];
-    for (let h = 1; h <= 24; h++) {
-      const diurnalOscillation = Math.sin((h - 6) / 24 * 2 * Math.PI) * 8;
-      const pm = Math.max(8, Math.round((baseVal + diurnalOscillation + (h % 4) * 2) * 10) / 10);
-      syntheticHourly.push({
-        hour: h,
-        time: `${h < 10 ? '0' + h : h}:00`,
-        pm25: pm,
-        baseline: Math.max(8, Math.round((baseVal + diurnalOscillation * 0.7) * 10) / 10),
-        rf: pm,
-        xgb: pm,
-        lstm: pm,
-        xai_attributions: [
-          { feature: "Regional Particulate Advection", delta: roundVal(diurnalOscillation * 0.5), type: "regional", desc: "Regional baseline concentration in " + stMeta.city },
-          { feature: "Diurnal Boundary Layer Modulation", delta: roundVal(diurnalOscillation * 0.3), type: "meteorology", desc: "Nocturnal cooling compression vs daytime solar mixing" },
-          { feature: "Advective Wind Dispersion", delta: roundVal(-2.1), type: "dispersion", desc: "Horizontal wind ventilation velocity" },
-          { feature: "Chemical Precursor Reaction (NH3/NO2)", delta: roundVal(1.8), type: "chemistry", desc: "Secondary aerosol conversion rate" }
-        ]
-      });
-    }
+  // Show live loading indication in the pill
+  const pillText = document.getElementById("modeNoticeText");
+  const pillEl = document.getElementById("modeNoticePill");
+  if (pillText && pillEl) {
+    pillEl.className = "notice-pill";
+    pillText.textContent = "Loading Station Model...";
+  }
 
+  // 1. Fetch live ML station forecast from backend API
+  try {
+    const apiUrl = `/api/forecast?station_id=${encodeURIComponent(stationId)}&model=${currentModelKey}`;
+    const res = await fetch(apiUrl);
+    if (res.ok) {
+      const payload = await res.json();
+      if (payload.success && payload.data) {
+        allForecasts[stationId] = payload.data;
+      } else if (payload.status === "unavailable" || payload.success === false) {
+        const meta = all647Stations.find(s => s.id === stationId) || 
+                     allStations.find(s => s.id === stationId) || {};
+        allForecasts[stationId] = {
+          station_id: stationId,
+          station: payload.station || meta.name || stationId,
+          status: "unavailable",
+          mode: "offline",
+          message: payload.message || "Forecast unavailable: Insufficient historical PM2.5 sensor observations."
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("Live forecast API unavailable, checking preloaded cache:", err);
+  }
+
+  // 2. If station has no data in allForecasts, do NOT fabricate synthetic sine waves
+  if (!allForecasts[stationId]) {
+    const stMeta = all647Stations.find(s => s.id === stationId) || 
+                   allStations.find(s => s.id === stationId) || { name: stationId };
     allForecasts[stationId] = {
       station_id: stationId,
-      station: stMeta.name,
-      mode: "sample",
-      hourly: syntheticHourly,
-      conditions: {
-        wind_speed: 2.1,
-        wind_direction: 135,
-        temp: 24,
-        dew_point: 15,
-        humidity: 60,
-        pressure: 915,
-        solar_radiation: 400,
-        rainfall: 0.0
-      },
-      pollutants: {
-        pm10: Math.round(baseVal * 1.8),
-        nh3: Math.round(baseVal * 0.4),
-        no2: Math.round(baseVal * 0.5),
-        so2: Math.round(baseVal * 0.2),
-        co: 0.8,
-        o3: 28,
-        nox: Math.round(baseVal * 0.7),
-        benzene: 1.8
-      }
+      station: stMeta.name || stationId,
+      status: "unavailable",
+      mode: "offline",
+      message: `Station ${stMeta.name || stationId} is currently offline or lacks continuous 48-hour PM2.5 observations required for reliable forecasting.`
     };
   }
 
@@ -477,7 +473,7 @@ function selectStation(stationId) {
   const weatherSection = document.getElementById("weatherViewSection");
   const mapSection = document.getElementById("mapViewSection");
 
-  if (tabWeather && tabMap && mapSection.style.display === "block") {
+  if (tabWeather && tabMap && mapSection && mapSection.style.display === "block") {
     tabWeather.classList.add("active");
     tabMap.classList.remove("active");
     weatherSection.style.display = "grid";
@@ -493,37 +489,88 @@ function roundVal(v) {
  * Main render function for all dashboard components
  */
 function renderDashboard() {
-  const forecast = allForecasts[currentStationId] || allForecasts["site_162"];
+  const forecast = allForecasts[currentStationId];
+  if (!forecast) return;
+
   activeForecast = forecast;
 
   const stationMeta = all647Stations.find(s => s.id === currentStationId) || 
                       allStations.find(s => s.id === currentStationId) || {
-    name: forecast.station,
-    state: "Karnataka",
+    name: forecast.station || currentStationId,
+    state: forecast.state || "India",
     mode: forecast.mode
   };
 
   // 1. Update station label, state badge & notice pill
-  document.getElementById("selectedStationName").textContent = stationMeta.name;
+  document.getElementById("selectedStationName").textContent = stationMeta.name || forecast.station;
   
   const stateBadge = document.getElementById("selectedStationStateBadge");
   if (stateBadge) {
-    stateBadge.textContent = stationMeta.state || "India";
+    stateBadge.textContent = stationMeta.state || forecast.state || "India";
   }
   
   const pillEl = document.getElementById("modeNoticePill");
   const pillText = document.getElementById("modeNoticeText");
   const modelSelectorGroup = document.getElementById("modelSelectorGroup");
 
-  if (forecast.mode === "model") {
-    pillEl.className = "notice-pill model-active";
-    pillText.textContent = "Trained Model";
-    modelSelectorGroup.style.display = "flex";
-  } else {
-    pillEl.className = "notice-pill";
-    pillText.textContent = "Proposed Design | Sample Data";
-    modelSelectorGroup.style.display = "none";
+  // Check if forecast is unavailable or offline
+  if (forecast.status === "unavailable" || !forecast.hourly || forecast.hourly.length === 0) {
+    if (pillEl) pillEl.className = "notice-pill unavailable";
+    if (pillText) pillText.textContent = "Offline / Forecast Unavailable";
+    if (modelSelectorGroup) modelSelectorGroup.style.display = "none";
+
+    const skyViewport = document.getElementById("skyViewport");
+    if (skyViewport) skyViewport.style.background = "linear-gradient(180deg, #1e293b 0%, #0f172a 100%)";
+
+    const heroNumber = document.getElementById("heroPm25Number");
+    if (heroNumber) heroNumber.textContent = "--";
+    const heroCond = document.getElementById("heroConditionWord");
+    if (heroCond) {
+      heroCond.textContent = "Offline";
+      heroCond.style.color = "#94a3b8";
+    }
+    const heroIcon = document.getElementById("heroConditionIcon");
+    if (heroIcon) heroIcon.innerHTML = getLucideIcon("cloud-off", 44);
+    const heroHl = document.getElementById("heroHlValues");
+    if (heroHl) heroHl.textContent = "Sensor feed offline / missing data";
+    const heroAdv = document.getElementById("heroAdvisoryLine");
+    if (heroAdv) {
+      heroAdv.innerHTML = `<span style="color: #fca5a5;">⚠️ ${forecast.message || "Station lacks continuous 48-hour PM2.5 measurements required for causal lag feature construction. Synthetic fallback data is strictly disallowed under zero-fabrication standards."}</span>`;
+    }
+
+    // Strip
+    const stripEl = document.getElementById("hourlyStripScroll");
+    if (stripEl) {
+      stripEl.innerHTML = `
+        <div style="padding: 32px 20px; text-align: center; width: 100%; color: var(--text-soft); font-size: 13px;">
+          <div style="font-size: 28px; margin-bottom: 8px;">📡</div>
+          <strong style="color: #fff; font-size: 15px;">24-Hour ML Forecast Unavailable for this Station</strong>
+          <p style="margin: 8px auto 0 auto; font-size: 12px; color: var(--text-soft); max-width: 520px; line-height: 1.5;">
+            ${forecast.message || "Station is currently offline or lacks continuous 48-hour PM2.5 measurements required for causal lag feature construction."}
+          </p>
+          <div style="margin-top: 12px; display: inline-block; padding: 4px 12px; background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); border-radius: 999px; font-size: 11px; color: #fca5a5; font-weight: 600;">
+            Zero Synthetic Data Protocol Enforced
+          </div>
+        </div>
+      `;
+    }
+
+    // Chart container
+    const chartContainer = document.getElementById("svgChartContainer");
+    if (chartContainer) {
+      chartContainer.innerHTML = `
+        <div style="padding: 40px; text-align: center; color: var(--text-soft); font-size: 13px;">
+          Model performance chart unavailable while station sensor feed is offline.
+        </div>
+      `;
+    }
+    return;
   }
+
+  // Active Trained Model View
+  if (pillEl) pillEl.className = "notice-pill model-active";
+  if (pillText) pillText.textContent = "Trained PyTorch LSTM (Live)";
+  if (modelSelectorGroup) modelSelectorGroup.style.display = "flex";
 
   // 2. Compute effective 24h hourly values based on selected model
   const effectiveHourly = forecast.hourly.map((h, idx) => {
@@ -1268,8 +1315,9 @@ function applyModalMapFilters(searchQuery = "") {
  * =========================================================================
  */
 function renderXaiModal(targetHourIdx = 0) {
-  const forecast = activeForecast || allForecasts["site_162"];
-  const hourly = forecast.hourly || [];
+  const forecast = activeForecast || allForecasts[currentStationId];
+  if (!forecast || !forecast.hourly || forecast.hourly.length === 0) return;
+  const hourly = forecast.hourly;
   const selectedHour = hourly[targetHourIdx] || hourly[0] || {};
   const attributions = selectedHour.xai_attributions || [];
 
@@ -1277,8 +1325,8 @@ function renderXaiModal(targetHourIdx = 0) {
   if (waterfallBox) {
     waterfallBox.innerHTML = "";
 
-    const baseVal = 22.0;
-    const finalVal = selectedHour.pm25 || 23.2;
+    const baseVal = selectedHour.baseline !== undefined ? selectedHour.baseline : 22.0;
+    const finalVal = selectedHour.pm25 !== undefined ? selectedHour.pm25 : 23.2;
 
     const baseHeader = document.createElement("div");
     baseHeader.className = "xai-waterfall-row";
