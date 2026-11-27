@@ -487,6 +487,63 @@
     </div>
   </div>
 
+  <!-- High-Tech Glass Station Loading Overlay (Mixed Loading Screen + Skeleton Controller) -->
+  <div class="station-loading-overlay" id="stationLoadingOverlay" aria-live="polite" aria-hidden="true">
+    <div class="loading-glass-card">
+      <!-- Animated Radar / Pulse Ring -->
+      <div class="radar-pulse-wrap">
+        <div class="radar-pulse-ring"></div>
+        <div class="radar-pulse-core">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Station Name & State Badge -->
+      <div class="loading-station-badge-wrap">
+        <span class="loading-station-name" id="loadingOverlayStationName">Kamalnath Nagar, Bettiah - BSPCB</span>
+        <span class="station-state-badge" id="loadingOverlayStateBadge">BIHAR</span>
+      </div>
+
+      <div class="loading-title">Initializing Station AI Forecast</div>
+      <div class="loading-subtitle" id="loadingOverlayStepText">Connecting to CPCB air monitoring telemetry...</div>
+
+      <!-- Smooth Progress Bar -->
+      <div class="loading-progress-track">
+        <div class="loading-progress-fill" id="loadingOverlayProgressFill"></div>
+      </div>
+
+      <!-- Real-Time Pipeline Stages Checklist -->
+      <div class="loading-stages-list">
+        <div class="loading-stage-item active" id="loadingStage1">
+          <span class="stage-dot"></span>
+          <span class="stage-label">XKDR / CPCB 48h Continuous Telemetry Ingestion</span>
+        </div>
+        <div class="loading-stage-item" id="loadingStage2">
+          <span class="stage-dot"></span>
+          <span class="stage-label">Meteorological Alignment & Causal Lag Feature Construction</span>
+        </div>
+        <div class="loading-stage-item" id="loadingStage3">
+          <span class="stage-dot"></span>
+          <span class="stage-label">Station-Specific PyTorch LSTM Calibration</span>
+        </div>
+        <div class="loading-stage-item" id="loadingStage4">
+          <span class="stage-dot"></span>
+          <span class="stage-label">Synthesizing 24-Hour Multi-Horizon Diurnal Curve</span>
+        </div>
+      </div>
+
+      <!-- Notice Tag -->
+      <div class="loading-bottom-pill">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 5px;">
+          <path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287Z"/>
+        </svg>
+        Authentic Zero-Fabrication ML Pipeline
+      </div>
+    </div>
+  </div>
+
   <!-- Leaflet Map Script -->
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   

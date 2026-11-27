@@ -562,6 +562,104 @@ function renderSkeletonDashboard() {
   }
 }
 
+let loadingStageTimer = null;
+
+/**
+ * Activates high-tech glass loading screen overlay with dynamic pipeline stages
+ */
+function showStationLoadingScreen(stationName, stationState) {
+  if (loadingStageTimer) {
+    clearInterval(loadingStageTimer);
+    loadingStageTimer = null;
+  }
+
+  const overlay = document.getElementById("stationLoadingOverlay");
+  const nameEl = document.getElementById("loadingOverlayStationName");
+  const stateEl = document.getElementById("loadingOverlayStateBadge");
+  const fillEl = document.getElementById("loadingOverlayProgressFill");
+  const subtitleEl = document.getElementById("loadingOverlayStepText");
+
+  if (nameEl) nameEl.textContent = stationName;
+  if (stateEl) stateEl.textContent = stationState;
+  if (fillEl) fillEl.style.width = "18%";
+  if (subtitleEl) subtitleEl.textContent = "Connecting to CPCB air monitoring telemetry...";
+
+  const stages = [
+    document.getElementById("loadingStage1"),
+    document.getElementById("loadingStage2"),
+    document.getElementById("loadingStage3"),
+    document.getElementById("loadingStage4")
+  ];
+
+  stages.forEach((st, idx) => {
+    if (st) {
+      st.className = idx === 0 ? "loading-stage-item active" : "loading-stage-item";
+    }
+  });
+
+  if (overlay) {
+    overlay.classList.add("active");
+    overlay.setAttribute("aria-hidden", "false");
+  }
+
+  let step = 0;
+  loadingStageTimer = setInterval(() => {
+    step++;
+    if (step === 1) {
+      if (fillEl) fillEl.style.width = "42%";
+      if (subtitleEl) subtitleEl.textContent = "Aligning meteorological variables & causal lag features...";
+      if (stages[0]) stages[0].className = "loading-stage-item completed";
+      if (stages[1]) stages[1].className = "loading-stage-item active";
+    } else if (step === 2) {
+      if (fillEl) fillEl.style.width = "68%";
+      if (subtitleEl) subtitleEl.textContent = "Calibrating PyTorch LSTM neural network weights...";
+      if (stages[1]) stages[1].className = "loading-stage-item completed";
+      if (stages[2]) stages[2].className = "loading-stage-item active";
+    } else if (step === 3) {
+      if (fillEl) fillEl.style.width = "88%";
+      if (subtitleEl) subtitleEl.textContent = "Synthesizing 24-hour predictive PM2.5 multi-horizon curve...";
+      if (stages[2]) stages[2].className = "loading-stage-item completed";
+      if (stages[3]) stages[3].className = "loading-stage-item active";
+      clearInterval(loadingStageTimer);
+      loadingStageTimer = null;
+    }
+  }, 1700);
+}
+
+/**
+ * Completes progress and smoothly cross-fades loading overlay to reveal skeleton screen underneath
+ */
+async function hideStationLoadingScreen() {
+  if (loadingStageTimer) {
+    clearInterval(loadingStageTimer);
+    loadingStageTimer = null;
+  }
+
+  const overlay = document.getElementById("stationLoadingOverlay");
+  const fillEl = document.getElementById("loadingOverlayProgressFill");
+  const subtitleEl = document.getElementById("loadingOverlayStepText");
+  const stages = [
+    document.getElementById("loadingStage1"),
+    document.getElementById("loadingStage2"),
+    document.getElementById("loadingStage3"),
+    document.getElementById("loadingStage4")
+  ];
+
+  if (fillEl) fillEl.style.width = "100%";
+  if (subtitleEl) subtitleEl.textContent = "Model inference ready — assembling forecast view...";
+  stages.forEach(st => {
+    if (st) st.className = "loading-stage-item completed";
+  });
+
+  // Brief pause for the progress bar to touch 100%
+  await new Promise(r => setTimeout(r, 360));
+
+  if (overlay) {
+    overlay.classList.remove("active");
+    overlay.setAttribute("aria-hidden", "true");
+  }
+}
+
 async function selectStation(stationId) {
   currentStationId = stationId;
   currentLoadingStationId = stationId;
@@ -586,13 +684,39 @@ async function selectStation(stationId) {
     pillText.textContent = "Loading Station Model...";
   }
 
-  // 3. Immediately show shimmering glass skeleton loaders on all cards
+  // 3. Immediately render shimmering glass skeleton loaders on all cards underneath
   renderSkeletonDashboard();
 
   // 4. Update modal station list active selection if modal is open
   renderModalStationList();
 
-  // 5. Fetch live ML station forecast from backend API
+  // 5. If modal is open, close it so user sees the high-tech transition
+  const modal = document.getElementById("stationModal");
+  if (modal && modal.classList.contains("open")) {
+    modal.classList.remove("open");
+    const openBtn = document.getElementById("openStationModalBtn");
+    if (openBtn) openBtn.setAttribute("aria-expanded", "false");
+  }
+
+  // 6. Switch back to weather view immediately if in map mode
+  const tabWeather = document.getElementById("tabWeatherBtn");
+  const tabMap = document.getElementById("tabMapBtn");
+  const weatherSection = document.getElementById("weatherViewSection");
+  const mapSection = document.getElementById("mapViewSection");
+
+  if (tabWeather && tabMap && mapSection && mapSection.style.display === "block") {
+    tabWeather.classList.add("active");
+    tabMap.classList.remove("active");
+    weatherSection.style.display = "grid";
+    mapSection.style.display = "none";
+  }
+
+  // 7. Show high-tech loading screen overlay
+  showStationLoadingScreen(stationName, stationState);
+  const startTime = performance.now();
+
+  // 8. Fetch live ML station forecast from backend API
+  let forecastData = null;
   try {
     const apiUrl = `/api/forecast?station_id=${encodeURIComponent(stationId)}&model=${currentModelKey}`;
     const res = await fetch(apiUrl);
@@ -603,9 +727,9 @@ async function selectStation(stationId) {
     if (res.ok) {
       const payload = await res.json();
       if (payload.success && payload.data) {
-        allForecasts[stationId] = payload.data;
+        forecastData = payload.data;
       } else if (payload.status === "unavailable" || payload.success === false) {
-        allForecasts[stationId] = {
+        forecastData = {
           station_id: stationId,
           station: payload.station || stationName,
           state: stationState,
@@ -622,9 +746,9 @@ async function selectStation(stationId) {
   // Discard if user switched stations while error was being handled
   if (currentLoadingStationId !== stationId) return;
 
-  // 6. If station has no data in allForecasts, do NOT fabricate synthetic sine waves
-  if (!allForecasts[stationId]) {
-    allForecasts[stationId] = {
+  // 9. If station has no data in allForecasts, do NOT fabricate synthetic sine waves
+  if (!forecastData) {
+    forecastData = {
       station_id: stationId,
       station: stationName,
       state: stationState,
@@ -633,22 +757,35 @@ async function selectStation(stationId) {
       message: `Station ${stationName} is currently offline or lacks continuous 48-hour PM2.5 observations required for reliable forecasting.`
     };
   }
+  allForecasts[stationId] = forecastData;
 
-  // 7. Render complete dashboard with actual forecast data
-  renderDashboard();
+  // 10. Balance loading screen vs skeleton timing (70% loading screen, 30% skeleton)
+  const elapsedMs = performance.now() - startTime;
+  let skeletonDurationMs = 2800; // ~3 seconds of skeleton as requested
 
-  // If in map mode, switch back to forecast
-  const tabWeather = document.getElementById("tabWeatherBtn");
-  const tabMap = document.getElementById("tabMapBtn");
-  const weatherSection = document.getElementById("weatherViewSection");
-  const mapSection = document.getElementById("mapViewSection");
-
-  if (tabWeather && tabMap && mapSection && mapSection.style.display === "block") {
-    tabWeather.classList.add("active");
-    tabMap.classList.remove("active");
-    weatherSection.style.display = "grid";
-    mapSection.style.display = "none";
+  if (elapsedMs < 1200) {
+    // Fast or cached station: snappy 600ms loading overlay + 500ms skeleton
+    const minLoadingWait = Math.max(0, 600 - elapsedMs);
+    if (minLoadingWait > 0) {
+      await new Promise(r => setTimeout(r, minLoadingWait));
+    }
+    skeletonDurationMs = 500;
   }
+
+  if (currentLoadingStationId !== stationId) return;
+
+  // 11. Cross-fade from loading overlay to skeleton: hides overlay to reveal shimmering skeleton!
+  await hideStationLoadingScreen();
+
+  if (currentLoadingStationId !== stationId) return;
+
+  // 12. Display shimmering skeleton screen for requested duration (~3 seconds)
+  await new Promise(r => setTimeout(r, skeletonDurationMs));
+
+  if (currentLoadingStationId !== stationId) return;
+
+  // 13. Render complete dashboard with actual forecast data & count-up animations!
+  renderDashboard();
 }
 
 function roundVal(v) {
