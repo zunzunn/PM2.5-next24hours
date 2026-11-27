@@ -7,6 +7,9 @@
     "state": "Karnataka",
     "lat": 12.9135,
     "lon": 77.5951,
+    "pm25": 23.2,
+    "category": "Good",
+    "color": "#3FA796",
     "has_trained_model": true,
     "mode": "model",
     "desc": "Primary continuous monitoring station equipped with PyTorch LSTM multi-horizon neural model."
@@ -19,6 +22,9 @@
     "state": "Karnataka",
     "lat": 12.9352,
     "lon": 77.6814,
+    "pm25": 28.5,
+    "category": "Good",
+    "color": "#3FA796",
     "has_trained_model": true,
     "mode": "model",
     "desc": "Outer Ring Road IT corridor station with station-specific fine-tuned PyTorch LSTM model."
@@ -31,6 +37,9 @@
     "state": "Karnataka",
     "lat": 12.9757,
     "lon": 77.5661,
+    "pm25": null,
+    "category": "Offline",
+    "color": "#ef4444",
     "has_trained_model": false,
     "mode": "offline",
     "desc": "High-density central transit junction. Offline / PM2.5 sensor not installed (monitors PM10/gases only)."
@@ -43,6 +52,9 @@
     "state": "Karnataka",
     "lat": 13.0292,
     "lon": 77.5859,
+    "pm25": 26.0,
+    "category": "Good",
+    "color": "#3FA796",
     "has_trained_model": true,
     "mode": "model",
     "desc": "North Bengaluru gateway junction station with station-specific fine-tuned PyTorch LSTM model."
@@ -55,6 +67,9 @@
     "state": "Delhi",
     "lat": 28.6468,
     "lon": 77.3160,
+    "pm25": 145.8,
+    "category": "Very Poor",
+    "color": "#ef4444",
     "has_trained_model": true,
     "mode": "model",
     "desc": "Trans-Yamuna interstate transit hub equipped with station-specific fine-tuned PyTorch LSTM model."
@@ -67,6 +82,9 @@
     "state": "Delhi",
     "lat": 28.6468,
     "lon": 77.3160,
+    "pm25": 145.8,
+    "category": "Very Poor",
+    "color": "#ef4444",
     "has_trained_model": true,
     "mode": "model",
     "desc": "Canonical site_301 transit hub equipped with station-specific fine-tuned PyTorch LSTM model."
@@ -79,6 +97,9 @@
     "state": "China",
     "lat": 39.982,
     "lon": 116.397,
+    "pm25": 35.0,
+    "category": "Satisfactory",
+    "color": "#84cc16",
     "has_trained_model": true,
     "mode": "model",
     "desc": "Olympic Sports Center historical benchmark dataset with station-specific PyTorch LSTM model."

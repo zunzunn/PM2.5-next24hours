@@ -380,14 +380,29 @@ function renderModalStationList(searchQuery = "") {
     item.setAttribute("role", "button");
     item.setAttribute("tabindex", "0");
 
-    let badgeHtml = "";
-    if (st.has_trained_model) {
-      badgeHtml = `<span class="notice-pill model-active" style="font-size: 10px; padding: 2px 8px;">Trained ML</span>`;
-    } else if (st.mode === "offline") {
-      badgeHtml = `<span style="background: #ef4444; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;">Offline / No PM2.5</span>`;
-    } else {
-      badgeHtml = `<span style="background: ${st.color || '#3FA796'}; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;">${st.category || 'Good'}</span>`;
+    // Consistent CPCB Air Quality Index Category for all stations
+    let aqiCategory = st.category;
+    let aqiColor = st.color;
+    if (!aqiCategory || aqiCategory === "Offline") {
+      if (st.mode === "offline") {
+        aqiCategory = "Offline";
+        aqiColor = "#ef4444";
+      } else {
+        const pmVal = st.pm25 !== undefined && st.pm25 !== null ? st.pm25 : 23;
+        if (pmVal <= 30) { aqiCategory = "Good"; aqiColor = "#3FA796"; }
+        else if (pmVal <= 60) { aqiCategory = "Satisfactory"; aqiColor = "#84cc16"; }
+        else if (pmVal <= 90) { aqiCategory = "Moderate"; aqiColor = "#eab308"; }
+        else if (pmVal <= 120) { aqiCategory = "Poor"; aqiColor = "#f97316"; }
+        else if (pmVal <= 250) { aqiCategory = "Very Poor"; aqiColor = "#ef4444"; }
+        else { aqiCategory = "Severe"; aqiColor = "#a855f7"; }
+      }
     }
+
+    const badgeHtml = `<span style="background: ${aqiColor || '#3FA796'}; color: #fff; font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;">${aqiCategory}</span>`;
+
+    const pmDisplay = (st.pm25 !== null && st.pm25 !== undefined)
+      ? `${st.pm25} <span style="font-size: 10px; font-weight: 400; opacity: 0.8;">µg/m³</span>`
+      : `<span style="font-size: 12px; color: var(--text-faint);">--</span>`;
 
     item.innerHTML = `
       <div style="flex: 1; min-width: 0;">
@@ -395,7 +410,7 @@ function renderModalStationList(searchQuery = "") {
         <div style="font-size: 11px; color: var(--text-soft);">${st.city || ''} • ${st.state || ''}</div>
       </div>
       <div style="text-align: right; margin-left: 8px;">
-        <div style="font-weight: 700; font-size: 14px; color: #fff;">${st.pm25 || 23} <span style="font-size: 10px; font-weight: 400; opacity: 0.8;">µg/m³</span></div>
+        <div style="font-weight: 700; font-size: 14px; color: #fff;">${pmDisplay}</div>
         <div style="margin-top: 2px;">${badgeHtml}</div>
       </div>
     `;
