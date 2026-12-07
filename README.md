@@ -1,204 +1,135 @@
-# PM2.5-next24hours
+# PM2.5 Next 24 Hours
 
-> **AI-Powered 24-Hour PM2.5 Forecasting and Public Health Advisory Platform for Indian Cities**
+An India-focused PM2.5 forecasting and public health advisory project. It uses hourly station measurements from the XKDR Forum India Air Quality API, builds station time series, generates 24-hour forecasts, and presents forecasts in a weather-style web dashboard.
 
----
+## Project
 
-## 1. Project Overview & Institutional Details
+- **Institution:** Dayananda Sagar College of Engineering, Department of Artificial Intelligence and Machine Learning
+- **Course:** Community Project (BCP308), 2026–2027
+- **Project:** Project 34 — Next-Day PM2.5 Forecast
+- **Guide:** Prof. Ensteih Silvia
 
-* **Institution:** Dayananda Sagar College of Engineering (DSCE)
-* **Department:** Department of Artificial Intelligence and Machine Learning
-* **Course Title & Code:** Community Project (Mini Project) / `BCP308` (III Semester)
-* **Academic Year:** 2026 – 2027
-* **Project Title:** Next-Day PM2.5 Forecast (Project 34)
-* **Section / Batch:** AI-B, Batch B-12
-* **Project Guide:** Prof. Ensteih Silvia
-* **Field:** Healthcare / Climate and Environmental AI
+The project supports SDG 11 (Sustainable Cities and Communities), particularly target 11.6 on reducing cities’ environmental impact, including air pollution.
 
-### Team Members & Deliverable Ownership
+## Data source and scope
 
-| Sl. | Name | USN | Role | Deliverables Owned |
-|:---:|:---|:---:|:---:|:---|
-| 1 | **Shourya** | `1DS25AI098` | **Team Lead (SPOC)** | Architecture design, ML model benchmarking, full-stack integration |
-| 2 | **Pravar Singh** | `1DS25AI074` | Member | Data acquisition, XKDR API pipeline, causal missingness imputation |
-| 3 | **Shubham Pant** | `1DS25AI103` | Member | Multi-horizon temporal feature engineering & persistence baseline |
-| 4 | **Shubham Sharma** | `1DS25AI104` | Member | CPCB health advisory engine, evaluation metrics & documentation |
+The primary source is the [XKDR Forum India Air Quality API](https://airquality.xkdr.org/), which provides station metadata and measurements collected from India's air quality monitoring network. The client requests hourly measurements using a station ID, pollutant/weather parameter, and date range. Results are cached locally to reduce repeat requests.
 
----
+The dataset builder currently creates a **Bengaluru BTM Layout** hourly dataset for the default station `site_162` from 2024–2026 (the configured end date is 2026-11-08). The verification script requests 2025 and 2026. Other station measurements can be fetched and cached by the forecast service when requested. The project also contains the historical Beijing Multi-Site dataset; it is retained for a legacy benchmark/forecast path and is not the primary source for the Indian dashboard.
 
-## 2. UN Sustainable Development Goal (SDG) Alignment
+Core parameters include PM2.5, PM10, NO2, SO2, CO, Ozone, ambient temperature (AT), relative humidity (RH), wind speed (WS), and wind direction (WD), where available.
 
-* **SDG Goal 11:** Sustainable Cities and Communities
-* **Target 11.6:** By 2030, reduce the adverse per capita environmental impact of cities, including by paying special attention to air quality and municipal and other waste management.
-* **Indicator 11.6.2:** Annual mean levels of fine particulate matter ($\text{PM}_{2.5}$ and $\text{PM}_{10}$) in cities.
-* **Societal Contribution:** Shifts air quality management from *retrospective reporting* (knowing what toxic air was inhaled after the fact) to *predictive advisories* (24-hour advance notice enabling school children, outdoor laborers, and vulnerable citizens to plan outdoor exposure windows safely).
+### Data processing
 
----
+`backend/data/pipeline.py` pivots API records into a wide time series, aligns observations to an hourly grid, clips selected physically invalid negative values, and fills gaps using forward fill followed by expanding historical medians. The pipeline is intended to avoid future-data lookahead. The trainer then creates lagged and rolling PM2.5 features, time encodings, and targets for horizons +1 through +24 hours.
 
-## 3. Data Source: India Air Quality API (XKDR Forum)
+Model evaluation uses a chronological 70% train, 15% validation, and 15% test split. Feature scaling is fitted on the training partition. The training suite compares a diurnal persistence baseline, Random Forest, XGBoost, and a PyTorch LSTM using RMSE, MAE, and R². Results depend on the dataset and training run; see the generated files in `backend/ml/artifacts/` rather than treating historical numbers in this README as current results.
 
-The project leverages authentic Indian air quality measurements from the **XKDR Forum India Air Quality Platform** compiling records from the Central Pollution Control Board (CPCB) Continuous Ambient Air Quality Monitoring (CAAQM) network:
-* **Coverage:** 647 monitoring stations across India (Delhi: 59, Mumbai: 31, Bengaluru: 14, Hyderabad: 15, Chennai: 10, etc.)
-* **Historical Depth:** 447+ million records spanning from January 2009 to November 2026.
-* **Parameters Monitored:** `PM2.5`, `PM10`, `NO2`, `SO2`, `CO`, `Ozone`, Ambient Temperature (`AT`), Relative Humidity (`RH`), Wind Speed (`WS`), Wind Direction (`WD`), Barometric Pressure (`BP`), Solar Radiation (`SR`).
-* **Timestamp Standards:** Native Indian Standard Time (IST / UTC+05:30) hourly measurements.
+## Application
 
----
+The app consists of a **Python standard-library HTTP server** and a **plain HTML/CSS/JavaScript frontend**. The server serves the files in `web/` and exposes JSON endpoints:
 
-## 4. System Architecture & Methodology
+- `GET /api/health` — service health
+- `GET /api/stations` — dashboard station list
+- `GET /api/stations/all` — station geography data
+- `GET /api/states` — state summary data
+- `GET /api/forecast?station_id=site_162&model=lstm` — station forecast
 
-```mermaid
-flowchart TD
-    subgraph Data Layer
-        A["XKDR Forum Air Quality API"] --> B["XKDRClient (Token Auth + Caching)"]
-        B --> C["Causal Preprocessing Engine (No Lookahead)"]
-        C --> D["Continuous 1-Hour Time Grid (IST)"]
-    end
+Forecast inference loads station-specific model/scaler artifacts where present, or prepares data through the XKDR pipeline and trains/fine-tunes a station model. If the inference service cannot be imported, the server can fall back to `web/data/forecasts.json`.
 
-    subgraph Feature Engineering
-        D --> E["Trigonometric Cyclical Encodings (Hour, DOW, Month)"]
-        D --> F["Strict Historical Lags (t, t-1, t-2, t-3, t-6, t-12, t-24, t-48)"]
-        D --> G["Past Rolling Statistics (6h, 24h Mean/Std/Min/Max)"]
-        D --> H["Co-Pollutant & Meteorological Covariates"]
-    end
+The forecast dashboard maps predicted PM2.5 to the CPCB PM2.5 concentration bands defined in `backend/config.py`, and shows hourly forecasts and related advisory information. These concentration bands are used by this app as a presentation aid; they are not a substitute for an official CPCB AQI reading.
 
-    subgraph Modeling & Multi-Horizon Benchmarking
-        E & F & G & H --> I["Strict Chronological Split (70% Train, 15% Val, 15% Test)"]
-        I --> J1["Persistence Baseline (Diurnal y_{t+h-24})"]
-        I --> J2["Random Forest Regressor (Multi-Output)"]
-        I --> J3["XGBoost Regressor (Multi-Output)"]
-        I --> J4["PyTorch Sequential LSTM"]
-        J1 & J2 & J3 & J4 --> K["Multi-Horizon Evaluation (RMSE, MAE, R²)"]
-    end
+## Repository layout
 
-    subgraph Application & Public Advisory
-        K --> L["Model Weight & Scaler Serialization"]
-        L --> M["FastAPI REST Backend"]
-        M --> N["Apple-Inspired React + Tailwind UI"]
-        N --> O1["Live Station Air Quality"]
-        N --> O2["24-Hour Ahead Hourly PM2.5 Forecast"]
-        N --> O3["CPCB Health Advisory Cards"]
-        N --> O4["Interactive India & Bengaluru Leaflet Map"]
-    end
+```text
+backend/
+  config.py                 API configuration and CPCB bands
+  server.py                 HTTP API and static web server
+  data/
+    xkdr_client.py          XKDR API client, retry and response cache
+    pipeline.py             hourly alignment, quality control, imputation
+    dataset_builder.py      Bengaluru historical dataset builder
+  ml/
+    features.py             time-series features and multi-horizon targets
+    models.py               persistence, tree models, and LSTM
+    trainer.py              chronological training and evaluation
+    forecast_service.py     station-specific forecast inference
+    artifacts/              model weights, scalers, metrics, and metadata
+data/
+  india_xkdr/               curated India measurements and station metadata
+  beijing_multisite/        legacy Beijing benchmark data
+scripts/                    data/model verification scripts
+web/                        HTML, CSS, JavaScript, and dashboard data
+outputs/                    generated project figures
 ```
 
-### Zero-Leakage Data Principles:
-1. **Strict Chronological Splitting:** Never randomly shuffled (`train_test_split(shuffle=False)` only).
-2. **Causal Imputation:** Missing sensor dropout is imputed using forward filling and historical expanding medians. Never uses future data to interpolate historical gaps.
-3. **Training-Only Feature Standardization:** `StandardScaler` is fit strictly on the Training partition; Validation and Test sets are transformed using training statistics.
-4. **Direct Multi-Horizon Prediction:** Simultaneously predicts all 24 future horizons ($t+1, \dots, t+24$) directly without recursive error compounding.
+## Setup and run
 
----
+Use Python 3 and install the packages imported by the backend and training scripts (`pandas`, `numpy`, `requests`, `scikit-learn`, `joblib`, and `torch`; training tree models also uses `xgboost`). There is no dependency lockfile in the repository, so install compatible versions for your environment.
 
-## 5. Machine Learning Evaluation Benchmarks (Bengaluru BTM Layout)
+1. Create a local `.env` file in the repository root and set your own XKDR API credentials:
 
-Evaluated on **2,427 holdout test hours** (contiguous chronological test partition, 2026):
+   ```dotenv
+   XKDR_API_KEY=your_api_key
+   XKDR_API_BASE=https://airquality.xkdr.org/v1
+   ```
 
-| Model Architecture | Multi-Horizon Strategy | Test RMSE ($\mu\text{g/m}^3$) | Test MAE ($\mu\text{g/m}^3$) | $R^2$ Score | Training Latency |
-|:---|:---:|:---:|:---:|:---:|:---:|
-| **Persistence Baseline** | Diurnal ($y_{t+h-24}$) | $22.26$ | $4.21$ | $-1.017$ | $0.0\text{s}$ |
-| **Random Forest** | Direct Multi-Output ($h=1..24$) | $15.78$ | $4.02$ | $-0.013$ | $3.2\text{s}$ |
-| **XGBoost Regressor** | Direct Multi-Output ($h=1..24$) | $15.86$ | $4.54$ | $-0.023$ | $7.8\text{s}$ |
-| **PyTorch LSTM** | Sequential Multi-Horizon ($h=1..24$) | **$15.70$** | $4.80$ | **$-0.003$** | **$1.9\text{s}$** |
+2. Build the Bengaluru dataset from the API:
 
-* **Key Result:** Trained ML models beat the day-ahead persistence baseline by **$29.5\%$ reduction in RMSE** on unseen chronological Indian test data.
+   ```bash
+   python3 -m backend.data.dataset_builder
+   ```
 
-### Top Feature Importances (Tree-Based Models):
-1. `PM2.5_roll_mean_6h` (37.95%)
-2. `PM2.5_lag0` (17.29%)
-3. `PM2.5_roll_mean_24h` (12.86%)
-4. `PM2.5` current (9.83%)
-5. `PM2.5_lag1` (2.15%)
-6. `PM2.5_lag6` (2.00%)
-7. `PM2.5_roll_min_24h` (1.90%)
+   The default builder requests 2024, 2025, and 2026. The API key must have access to the requested station and historical data.
 
----
+3. Train and evaluate the baseline and ML models:
 
-## 6. Indian CPCB Health Advisory Classification
+   ```bash
+   python3 -m backend.ml.trainer
+   ```
 
-Forecasted $\text{PM}_{2.5}$ values are translated into Central Pollution Control Board (CPCB) health impact bands:
+   This reads `data/india_xkdr/bengaluru_hourly.csv` and writes model artifacts under `backend/ml/artifacts/`.
 
-| Category | PM2.5 Range ($\mu\text{g/m}^3$) | AQI Range | Color | Health Advisory |
-|:---|:---:|:---:|:---:|:---|
-| **Good** | $0 - 30$ | $0 - 50$ | `#22c55e` | Minimal health impact. Safe for all outdoor sports and activities. |
-| **Satisfactory** | $31 - 60$ | $51 - 100$ | `#84cc16` | Minor breathing discomfort to sensitive individuals. |
-| **Moderate** | $61 - 90$ | $101 - 200$ | `#eab308` | Breathing discomfort to people with lung disease, asthma, and heart conditions. |
-| **Poor** | $91 - 120$ | $201 - 300$ | `#f97316` | Breathing discomfort to most people on prolonged exposure. Limit strenuous workouts. |
-| **Very Poor** | $121 - 250$ | $301 - 400$ | `#ef4444` | Respiratory illness on prolonged exposure. Sensitive groups must remain indoors. |
-| **Severe** | $> 250$ | $401 - 500$ | `#a855f7` | Serious health impacts across general population. Avoid all outdoor activity. |
+4. Start the dashboard server:
 
----
+   ```bash
+   python3 backend/server.py 8000
+   ```
 
-## 7. Project Structure
+   Open <http://localhost:8000/> or <http://localhost:8000/dashboard.html>.
 
-```
-├── .env.example                       # Environment configuration template
-├── README.md                          # Comprehensive project documentation
-├── context.md                         # Institutional context & guide requirements
-├── data/
-│   ├── beijing_multisite/             # Baseline benchmark dataset (March 2013 - Feb 2017)
-│   └── india_xkdr/                    # Curated Bengaluru 16,248-hour hourly dataset
-│       ├── bengaluru_hourly.csv
-│       ├── bengaluru_stations.json
-│       └── dataset_quality_report.json
-├── backend/
-│   ├── config.py                      # CPCB breakpoints and environment variables
-│   ├── server.py                      # REST API & Web Server (FastAPI / HTTP)
-│   ├── data/
-│   │   ├── xkdr_client.py             # XKDR API client with caching & retries
-│   │   ├── pipeline.py                # Causal cleaning, zero-leakage alignment
-│   │   └── dataset_builder.py         # Batch historical dataset builder
-│   └── ml/
-│       ├── features.py                # 24-hour target and lag generator
-│       ├── models.py                  # RF, XGBoost, PyTorch LSTM, Persistence
-│       ├── trainer.py                 # Chronological trainer & exporter
-│       └── artifacts/                 # Serialized weights, scalers, metadata
-├── scripts/
-│   ├── test_xkdr_client.py            # API connectivity test
-│   ├── verify_milestone_1.py          # Data pipeline verification
-│   └── verify_milestone_2.py          # ML forecasting suite verification
-└── web/                               # Weather-app themed interactive web app
-    ├── index.html                     # Landing page showcase & phone frame
-    ├── dashboard.html                 # 24-hour weather-style forecast dashboard
-    ├── css/                           # Design tokens & glassmorphic styles
-    ├── js/                            # AQI logic, Lucide SVGs & reactive controllers
-    ├── data/                          # Multi-station forecasts & metadata
-    └── design.md                      # UI/UX specifications & visual tokens
-```
+## Verification scripts
 
----
-
-## 8. Quick Start & Verification
-
-### 1. Configure Environment:
-```bash
-cp .env.example .env
-# XKDR_API_KEY is configured with the full-tier Indian Air Quality dataset API key
-```
-
-### 2. Verify XKDR API Connectivity:
 ```bash
 python3 scripts/test_xkdr_client.py
-```
-
-### 3. Run Milestone 1 (Data Pipeline & Ingestion):
-```bash
 python3 scripts/verify_milestone_1.py
-```
-
-### 4. Run Milestone 2 (Train & Benchmark ML Models):
-```bash
 python3 scripts/verify_milestone_2.py
 ```
 
-### 5. Launch Interactive Web App & Dashboard:
-```bash
-python3 backend/server.py 8000
-# Open http://localhost:8000 in your browser (or http://localhost:8000/dashboard.html)
-```
+These scripts include live API access and dataset/model generation. The milestone 1 script rebuilds the Bengaluru dataset; the milestone 2 script trains models and checks generated artifacts. They require the relevant dependencies, API access, and sufficient runtime.
 
----
+## Health advisory bands
 
-## 9. Academic License
+The dashboard uses these PM2.5 concentration intervals from `backend/config.py`:
 
-This project is developed for academic evaluation under Dayananda Sagar College of Engineering (Course `BCP308`). Licensed under the MIT License.
+| Category | PM2.5 (µg/m³) | App advisory |
+|---|---:|---|
+| Good | 0–30 | Minimal health impact |
+| Satisfactory | 30.1–60 | Minor discomfort possible for sensitive people |
+| Moderate | 60.1–90 | Risk for people with lung/heart conditions |
+| Poor | 90.1–120 | Limit prolonged or strenuous outdoor activity |
+| Very Poor | 120.1–250 | Avoid strenuous outdoor activity; protect sensitive groups |
+| Severe | Above 250 | Avoid outdoor exposure where possible |
+
+## Team
+
+| Name | USN | Project role |
+|---|---|---|
+| Shourya | 1DS25AI098 | Team lead; architecture, modeling, integration |
+| Pravar Singh | 1DS25AI074 | Data acquisition and preprocessing |
+| Shubham Pant | 1DS25AI103 | Feature engineering and persistence baseline |
+| Shubham Sharma | 1DS25AI104 | Advisory logic, evaluation, documentation |
+
+## License
+
+The project documentation describes this academic project as MIT licensed. See the repository license file when available.
